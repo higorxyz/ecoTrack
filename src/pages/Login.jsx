@@ -1,401 +1,401 @@
-import React, { useState, useEffect } from "react";
-import {
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  fetchSignInMethodsForEmail,
-} from "firebase/auth";
-import { auth } from "../firebase";
-import { useNavigate } from "react-router-dom";
-import { getFirestore, doc, setDoc, collection, getDocs, query, getDoc } from "firebase/firestore";
-import ecoTrackLogo from "../images/ecotrackcolor.png";
+import { useEffect, useMemo, useState } from "react";
+import { Navigate, useLocation } from "react-router-dom";
+import { useSessao } from "../contexto/Sessao.jsx";
+import { firebaseConfigurado } from "../services/firebase.js";
+import { comTempoLimite, mensagemDeErro } from "../lib/errosFirebase.js";
+import Icone from "../components/Icone.jsx";
+import Logo from "../components/Logo.jsx";
+import Fachada from "../components/Fachada.jsx";
+import { gerarLeituras } from "../lib/simulacao.js";
+import { energiaKWh, variacaoPercentual } from "../lib/metricas.js";
 
-function Toast({ message, type, onClose }) {
+const carregarFonte = () => import("../services/fonteFirebase.js").then((m) => m.fonteFirebase);
+
+function Campo({ id, rotulo, dica, children }) {
   return (
-    <div
-      className={`fixed top-5 right-5 p-4 rounded-lg shadow-md text-white text-sm ${type === "error" ? "bg-red-500" : "bg-green-500"}`}
-    >
-      {message}
-      <button onClick={onClose} className="ml-4 font-bold">✕</button>
+    <div>
+      <label htmlFor={id} className="rotulo">
+        {rotulo}
+      </label>
+      {children}
+      {dica && (
+        <p id={`${id}-dica`} className="mt-1.5 text-xs text-tinta-suave">
+          {dica}
+        </p>
+      )}
     </div>
   );
 }
 
-function translateFirebaseError(errorCode) {
-  const errorMessages = {
-    'auth/app-deleted': 'O banco de dados não foi localizado.',
-    'auth/expired-action-code': 'O código da ação o ou link expirou.',
-    'auth/invalid-action-code': 'O código da ação é inválido. Isso pode acontecer se o código estiver malformado ou já tiver sido usado.',
-    'auth/user-disabled': 'O usuário correspondente à credencial fornecida foi desativado.',
-    'auth/user-not-found': 'O usuário não correponde à nenhuma credencial.',
-    'auth/weak-password': 'A senha é muito fraca. Sua senha deve conter no mínimo 8 caracteres, com letras maiúsculas e minúsculas, números e caracteres especiais',
-    'auth/email-already-in-use': 'Já existi uma conta com o endereço de email fornecido.',
-    'auth/invalid-email': 'O endereço de e-mail não é válido.',
-    'auth/operation-not-allowed': 'O tipo de conta correspondente à esta credencial, ainda não encontra-se ativada.',
-    'auth/account-exists-with-different-credential': 'E-mail já associado a outra conta.',
-    'auth/auth-domain-config-required': 'A configuração para autenticação não foi fornecida.',
-    'auth/credential-already-in-use': 'Já existe uma conta para esta credencial.',
-    'auth/operation-not-supported-in-this-environment': 'Esta operação não é suportada no ambiente que está sendo executada. Verifique se deve ser http ou https.',
-    'auth/timeout': 'Excedido o tempo de resposta. O domínio pode não estar autorizado para realizar operações.',
-    'auth/missing-android-pkg-name': 'Deve ser fornecido um nome de pacote para instalação do aplicativo Android.',
-    'auth/missing-continue-uri': 'A próxima URL deve ser fornecida na solicitação.',
-    'auth/missing-ios-bundle-id': 'Deve ser fornecido um nome de pacote para instalação do aplicativo iOS.',
-    'auth/invalid-continue-uri': 'A próxima URL fornecida na solicitação é inválida.',
-    'auth/unauthorized-continue-uri': 'O domínio da próxima URL não está na lista de autorizações.',
-    'auth/invalid-dynamic-link-domain': 'O domínio de link dinâmico fornecido, não está autorizado ou configurado no projeto atual.',
-    'auth/argument-error': 'Verifique a configuração de link para o aplicativo.',
-    'auth/invalid-persistence-type': 'O tipo especificado para a persistência dos dados é inválido.',
-    'auth/unsupported-persistence-type': 'O ambiente atual não suportar o tipo especificado para persistência dos dados.',
-    'auth/invalid-credential': 'A credencial expirou ou está mal formada.',
-    'auth/wrong-password': 'Senha incorreta.',
-    'auth/invalid-verification-code': 'O código de verificação da credencial não é válido.',
-    'auth/invalid-verification-id': 'O ID de verificação da credencial não é válido.',
-    'auth/custom-token-mismatch': 'O token está diferente do padrão solicitado.',
-    'auth/invalid-custom-token': 'O token fornecido não é válido.',
-    'auth/invalid-email': 'O endereço de e-mail não é válido.',
-    'auth/captcha-check-failed': 'O token de resposta do reCAPTCHA não é válido, expirou ou o domínio não é permitido.',
-    'auth/invalid-phone-number': 'O número de telefone está em um formato inválido (padrão E.164).',
-    'auth/missing-phone-number': 'O número de telefone é requerido.',
-    'auth/quota-exceeded': 'A cota de SMS foi excedida.',
-    'auth/cancelled-popup-request': 'Somente uma solicitação de janela pop-up é permitida de uma só vez.',
-    'auth/popup-blocked': 'A janela pop-up foi bloqueado pelo navegador.',
-    'auth/popup-closed-by-user': 'A janela pop-up foi fechada pelo usuário sem concluir o login no provedor.',
-    'auth/unauthorized-domain': 'O domínio do aplicativo não está autorizado para realizar operações.',
-    'auth/invalid-user-token': 'O usuário atual não foi identificado.',
-    'auth/user-token-expired': 'O token do usuário atual expirou.',
-    'auth/null-user': 'O usuário atual é nulo.',
-    'auth/app-not-authorized': 'Aplicação não autorizada para autenticar com a chave informada.',
-    'auth/invalid-api-key': 'A chave da API fornecida é inválida.',
-    'auth/network-request-failed': 'Falha de conexão com a rede.',
-    'auth/requires-recent-login': 'O último horário de acesso do usuário não atende ao limite de segurança.',
-    'auth/too-many-requests': 'As solicitações foram bloqueadas devido a atividades incomuns. Tente novamente depois que algum tempo.',
-    'auth/web-storage-unsupported': 'O navegador não suporta armazenamento ou se o usuário desativou este recurso.',
-    'auth/invalid-claims': 'Os atributos de cadastro personalizado são inválidos.',
-    'auth/claims-too-large': 'O tamanho da requisição excede o tamanho máximo permitido de 1 Megabyte.',
-    'auth/id-token-expired': 'O token informado expirou.',
-    'auth/id-token-revoked': 'O token informado perdeu a validade.',
-    'auth/invalid-argument': 'Um argumento inválido foi fornecido a um método.',
-    'auth/invalid-creation-time': 'O horário da criação precisa ser uma data UTC válida.',
-    'auth/invalid-disabled-field': 'A propriedade para usuário desabilitado é inválida.',
-    'auth/invalid-display-name': 'O nome do usuário é inválido.',
-    'auth/invalid-email-verified': 'O e-mail é inválido.',
-    'auth/invalid-hash-algorithm': 'O algoritmo de HASH não é uma criptografia compatível.',
-    'auth/invalid-hash-block-size': 'O tamanho do bloco de HASH não é válido.',
-    'auth/invalid-hash-derived-key-length': 'O tamanho da chave derivada do HASH não é válido.',
-    'auth/invalid-hash-key': 'A chave de HASH precisa ter um buffer de byte válido.',
-    'auth/invalid-hash-memory-cost': 'O custo da memória HASH não é válido.',
-    'auth/invalid-hash-parallelization': 'O carregamento em paralelo do HASH não é válido.',
-    'auth/invalid-hash-rounds': 'O arredondamento de HASH não é válido.',
-    'auth/invalid-hash-salt-separator': 'O campo do separador de SALT do algoritmo de geração de HASH precisa ser um buffer de byte válido.',
-    'auth/invalid-id-token': 'O código do token informado não é válido.',
-    'auth/invalid-last-sign-in-time': 'O último horário de login precisa ser uma data UTC válida.',
-    'auth/invalid-page-token': 'A próxima URL fornecida na solicitação é inválida.',
-    'auth/invalid-password': 'A senha é inválida, precisa ter pelo menos 6 caracteres.',
-    'auth/invalid-password-hash': 'O HASH da senha não é válida.',
-    'auth/invalid-password-salt': 'O SALT da senha não é válido.',
-    'auth/invalid-photo-url': 'A URL da foto de usuário é inválido.',
-    'auth/invalid-provider-id': 'O identificador de provedor não é compatível.',
-    'auth/invalid-session-cookie-duration': 'A duração do COOKIE da sessão precisa ser um número válido em milissegundos, entre 5 minutos e 2 semanas.',
-    'auth/invalid-uid': 'O identificador fornecido deve ter no máximo 128 caracteres.',
-    'auth/invalid-user-import': 'O registro do usuário a ser importado não é válido.',
-    'auth/invalid-provider-data': 'O provedor de dados não é válido.',
-    'auth/maximum-user-count-exceeded': 'O número máximo permitido de usuários a serem importados foi excedido.',
-    'auth/missing-hash-algorithm': 'É necessário fornecer o algoritmo de geração de HASH e seus parâmetros para importar usuários.',
-    'auth/missing-uid': 'Um identificador é necessário para a operação atual.',
-    'auth/reserved-claims': 'Uma ou mais propriedades personalizadas fornecidas usaram palavras reservadas.',
-    'auth/session-cookie-revoked': 'O COOKIE da sessão perdeu a validade.',
-    'auth/uid-alread-exists': 'O indentificador fornecido já está em uso.',
-    'auth/email-already-exists': 'O e-mail fornecido já está em uso.',
-    'auth/phone-number-already-exists': 'O telefone fornecido já está em uso.',
-    'auth/project-not-found': 'Nenhum projeto foi encontrado.',
-    'auth/insufficient-permission': 'A credencial utilizada não tem permissão para acessar o recurso solicitado.',
-    'auth/internal-error': 'O servidor de autenticação encontrou um erro inesperado ao tentar processar a solicitação.',
-  };
-  return errorMessages[errorCode] || "Ocorreu um erro desconhecido.";
+function CampoSenha({ id, valor, aoMudar, autoComplete, dica }) {
+  const [visivel, setVisivel] = useState(false);
+  return (
+    <Campo id={id} rotulo="Senha" dica={dica}>
+      <div className="relative">
+        <input
+          id={id}
+          type={visivel ? "text" : "password"}
+          className="campo pr-12"
+          value={valor}
+          onChange={(e) => aoMudar(e.target.value)}
+          autoComplete={autoComplete}
+          aria-describedby={dica ? `${id}-dica` : undefined}
+          required
+        />
+        <button
+          type="button"
+          onClick={() => setVisivel((v) => !v)}
+          className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-tinta-suave hover:text-tinta"
+        >
+          <Icone nome={visivel ? "olhoFechado" : "olho"} titulo={visivel ? "Esconder senha" : "Mostrar senha"} />
+        </button>
+      </div>
+    </Campo>
+  );
 }
 
-function Login() {
+function Mensagem({ tipo, children }) {
+  if (!children) return null;
+  const estilo = tipo === "erro" ? "bg-alerta-50 text-alerta-700" : "bg-folha-50 text-folha-800";
+  return (
+    <p role={tipo === "erro" ? "alert" : "status"} className={`rounded-xl px-4 py-3 text-sm ${estilo}`}>
+      {children}
+    </p>
+  );
+}
+
+function FormEntrar({ aoRecuperar }) {
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
-  const [birthDate, setBirthDate] = useState("");
-  const [condominio, setCondominio] = useState("");
-  const [apartamento, setApartamento] = useState("");
-  const [isRegistering, setIsRegistering] = useState(false);
-  const [isResettingPassword, setIsResettingPassword] = useState(false);
-  const [toast, setToast] = useState(null);
-  const [condominios, setCondominios] = useState([]);
-  const [apartamentos, setApartamentos] = useState([]);
-  const navigate = useNavigate();
-  const db = getFirestore();
+  const [senha, setSenha] = useState("");
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
 
-  const showToast = (message, type) => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 4000);
-  };
-
-  useEffect(() => {
-    const fetchCondominios = async () => {
-      const q = query(collection(db, "condominios"));
-      const querySnapshot = await getDocs(q);
-      const condominiosData = [];
-      querySnapshot.forEach((doc) => {
-        const nome = doc.data().nome || doc.id;
-        condominiosData.push({ id: doc.id, nome });
-      });
-      setCondominios(condominiosData);
-    };
-    fetchCondominios();
-  }, [db]);
-
-  const fetchApartamentos = async (condominioId) => {
-    if (!condominioId) {
-      setApartamentos([]);
-      return;
-    }
-
-    const q = query(collection(db, "condominios", condominioId, "imoveis"));
-    const querySnapshot = await getDocs(q);
-    const apartamentosData = [];
-    querySnapshot.forEach((doc) => {
-      apartamentosData.push(doc.id);
-    });
-    setApartamentos(apartamentosData);
-  };
-
-  useEffect(() => {
-    fetchApartamentos(condominio);
-  }, [condominio]);
-
-  const handleLogin = async (e) => {
+  const enviar = async (e) => {
     e.preventDefault();
+    setErro("");
+    setEnviando(true);
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-      showToast("Login realizado com sucesso!", "success");
-      navigate("/dashboard");
-    } catch (error) {
-      const errorMessage = translateFirebaseError(error.code);
-      showToast(`Falha no login: ${errorMessage}`, "error");
-    }
-  };
-
-  const handleRegister = async (e) => {
-    e.preventDefault();
-    if (!name || !birthDate || !email || !password || !condominio || !apartamento) {
-      showToast("Por favor, preencha todos os campos.", "error");
-      return;
-    }
-  
-    const apartamentoRef = doc(db, "condominios", condominio, "imoveis", apartamento);
-    const apartamentoDoc = await getDoc(apartamentoRef);
-  
-    try {
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      const userDocRef = doc(db, "usuarios", userCredential.user.uid);
-      
-  
-      if (apartamentoDoc.exists()) {
-        const apartamentoData = apartamentoDoc.data();
-        const moradores = apartamentoData.moradores || [];
-        moradores.push(userCredential.user.uid);
-        await setDoc(apartamentoRef, { moradores }, { merge: true });
-      } else {
-        await setDoc(apartamentoRef, { moradores: [userCredential.user.uid] });
-      }
-  
-    
-      await setDoc(userDocRef, {
-        nome: name,
-        condominio: condominio,
-        imovel: apartamento,
-        email: email,
-        cargo: "morador",
-        dataNascimento: birthDate,
-        dataCriacao: new Date().toISOString(),
-      });
-  
-      showToast("Conta criada com sucesso! Você pode fazer login agora.", "success");
-      setIsRegistering(false);
-    } catch (error) {
-      const errorMessage = translateFirebaseError(error.code);
-      showToast(`Erro ao criar conta: ${errorMessage}`, "error");
-    }
-  };
-  
-
-  const handlePasswordReset = async (e) => {
-    e.preventDefault();
-    if (!email) {
-      showToast("Por favor, informe um email para redefinir sua senha.", "error");
-      return;
-    }
-
-    try {
-      const methods = await fetchSignInMethodsForEmail(auth, email);
-      if (methods.length === 0) {
-        showToast("Este email não está cadastrado.", "error");
-        return;
-      }
-      await sendPasswordResetEmail(auth, email);
-      showToast("Email de redefinição de senha enviado com sucesso!", "success");
-      setIsResettingPassword(false);
-    } catch (error) {
-      const errorMessage = translateFirebaseError(error.code);
-      showToast(`Erro: ${errorMessage}`, "error");
+      const fonte = await carregarFonte();
+      await fonte.entrar(email.trim(), senha);
+      // A sessão detecta o login e a tela redireciona sozinha.
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+      setEnviando(false);
     }
   };
 
   return (
-    <div
-      className="flex items-center justify-center min-h-screen"
-      style={{
-        background:
-          "linear-gradient(130deg, rgba(68,231,76,1) 0%, rgba(47,175,224,1) 63%, rgba(225,181,252,1) 100%)",
-      }}
-    >
-      <div className="bg-white p-8 rounded-lg shadow-lg max-w-sm w-full transform transition-all hover:scale-105 duration-300">
-        <img
-          src={ecoTrackLogo}
-          alt="EcoTrack Logo"
-          className="mx-auto w-24 mb-6 "
-        />
+    <form onSubmit={enviar} className="space-y-4">
+      <Campo id="email" rotulo="E-mail">
+        <input id="email" type="email" className="campo" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+      </Campo>
+      <CampoSenha id="senha" valor={senha} aoMudar={setSenha} autoComplete="current-password" />
+      <div className="flex justify-end">
+        <button type="button" onClick={aoRecuperar} className="text-sm font-medium text-folha-700 hover:underline">
+          Esqueci minha senha
+        </button>
+      </div>
+      <Mensagem tipo="erro">{erro}</Mensagem>
+      <button type="submit" className="botao-primario w-full py-3" disabled={enviando}>
+        {enviando ? "Entrando…" : "Entrar"}
+      </button>
+    </form>
+  );
+}
 
-        {!isResettingPassword ? (
-          <>
-            <p className="text-sm text-gray-600 text-center mb-8">
-              {isRegistering
-                ? "Crie uma conta para começar a usar o EcoTrack."
-                : "Monitore e otimize o consumo de energia."}
-            </p>
-            <form
-              onSubmit={isRegistering ? handleRegister : handleLogin}
-              className="space-y-6"
-            >
-              {isRegistering && (
-                <>
-                  <input
-                    type="text"
-                    placeholder="Nome"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-                  />
-                  <input
-                    type="date"
-                    placeholder="Nascimento"
-                    value={birthDate}
-                    onChange={(e) => setBirthDate(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-                  />
-                  <select
-                    value={condominio}
-                    onChange={(e) => setCondominio(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-                  >
-                    <option value="">Selecione o Condomínio</option>
-                    {condominios.map((condominio) => (
-                      <option key={condominio.id} value={condominio.id}>
-                        {condominio.nome}
-                      </option>
-                    ))}
-                  </select>
+function FormCadastro() {
+  const [dados, setDados] = useState({ nome: "", dataNascimento: "", condominio: "", imovel: "", email: "", senha: "" });
+  const [condominios, setCondominios] = useState(null);
+  const [imoveis, setImoveis] = useState([]);
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
 
-                  <select
-                    value={apartamento}
-                    onChange={(e) => setApartamento(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-                  >
-                    <option value="">Selecione o Apartamento</option>
-                    {apartamentos.map((apartamento) => (
-                      <option key={apartamento} value={apartamento}>
-                        {apartamento}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              )}
+  const mudar = (campo) => (e) => setDados((d) => ({ ...d, [campo]: e.target.value }));
 
-              <input
-                type="email"
-                placeholder="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-              />
-              <input
-                type="password"
-                placeholder="Senha"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-              />
+  useEffect(() => {
+    carregarFonte()
+      .then((f) => comTempoLimite(f.listarCondominios()))
+      .then(setCondominios)
+      .catch((falha) => {
+        console.error(falha);
+        setCondominios([]);
+        setErro("Não foi possível carregar a lista de condomínios. Recarregue a página para tentar de novo.");
+      });
+  }, []);
 
-              <button
-                type="submit"
-                className="w-full bg-green-500 text-white px-4 py-3 rounded-lg"
-              >
-                {isRegistering ? "Registrar" : "Entrar"}
-              </button>
+  useEffect(() => {
+    setDados((d) => ({ ...d, imovel: "" }));
+    setImoveis([]);
+    if (!dados.condominio) return;
+    let ativo = true;
+    carregarFonte()
+      .then((f) => comTempoLimite(f.listarImoveis(dados.condominio)))
+      .then((lista) => ativo && setImoveis(lista))
+      .catch((falha) => console.error(falha));
+    return () => {
+      ativo = false;
+    };
+  }, [dados.condominio]);
 
-              <p className="text-sm text-gray-600 text-center mt-4">
-                {isRegistering ? (
-                  <span>
-                    Já tem uma conta?{" "}
-                    <button
-                      onClick={() => setIsRegistering(false)}
-                      className="text-green-500 font-semibold"
-                    >
-                      Faça login aqui
-                    </button>
-                  </span>
-                ) : (
-                  <span>
-                    Não tem uma conta?{" "}
-                    <button
-                      onClick={() => setIsRegistering(true)}
-                      className="text-green-500 font-semibold"
-                    >
-                      Crie uma conta
-                    </button>
-                  </span>
-                )}
-              </p>
-            </form>
-          </>
-        ) : (
-          <>
-            <form onSubmit={handlePasswordReset} className="space-y-6">
-              <input
-                type="email"
-                placeholder="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-              />
+  const enviar = async (e) => {
+    e.preventDefault();
+    setErro("");
+    const faltando = Object.entries(dados).find(([, v]) => !String(v).trim());
+    if (faltando) {
+      setErro("Preencha todos os campos para criar a conta.");
+      return;
+    }
+    if (dados.senha.length < 6) {
+      setErro("A senha precisa ter pelo menos 6 caracteres.");
+      return;
+    }
+    setEnviando(true);
+    try {
+      const fonte = await carregarFonte();
+      await fonte.cadastrar({ ...dados, nome: dados.nome.trim(), email: dados.email.trim() });
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+      setEnviando(false);
+    }
+  };
 
-              <button
-                type="submit"
-                className="w-full bg-blue-500 text-white px-4 py-3 rounded-lg"
-              >
-                Enviar link de redefinição de senha
-              </button>
+  return (
+    <form onSubmit={enviar} className="space-y-4" noValidate>
+      <Campo id="nome" rotulo="Nome">
+        <input id="nome" className="campo" value={dados.nome} onChange={mudar("nome")} autoComplete="name" required />
+      </Campo>
+      <Campo id="nascimento" rotulo="Data de nascimento">
+        <input id="nascimento" type="date" className="campo" value={dados.dataNascimento} onChange={mudar("dataNascimento")} autoComplete="bday" required />
+      </Campo>
+      <div className="grid gap-4 sm:grid-cols-[1.4fr_1fr]">
+        <Campo id="condominio" rotulo="Condomínio">
+          <select id="condominio" className="campo" value={dados.condominio} onChange={mudar("condominio")} disabled={!condominios} required>
+            <option value="">{condominios ? "Selecione" : "Carregando…"}</option>
+            {condominios?.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nome}
+              </option>
+            ))}
+          </select>
+        </Campo>
+        <Campo id="imovel" rotulo="Apartamento">
+          <select id="imovel" className="campo" value={dados.imovel} onChange={mudar("imovel")} disabled={!dados.condominio || !imoveis.length} required>
+            <option value="">Selecione</option>
+            {imoveis.map((i) => (
+              <option key={i} value={i}>
+                {i}
+              </option>
+            ))}
+          </select>
+        </Campo>
+      </div>
+      <Campo id="email-cadastro" rotulo="E-mail">
+        <input id="email-cadastro" type="email" className="campo" value={dados.email} onChange={mudar("email")} autoComplete="email" required />
+      </Campo>
+      <CampoSenha
+        id="senha-cadastro"
+        valor={dados.senha}
+        aoMudar={(senha) => setDados((d) => ({ ...d, senha }))}
+        autoComplete="new-password"
+        dica="Pelo menos 6 caracteres."
+      />
+      <Mensagem tipo="erro">{erro}</Mensagem>
+      <button type="submit" className="botao-primario w-full py-3" disabled={enviando}>
+        {enviando ? "Criando conta…" : "Criar conta"}
+      </button>
+    </form>
+  );
+}
 
-              <p className="text-sm text-gray-600 text-center mt-4">
-                <button
-                  onClick={() => setIsResettingPassword(false)}
-                  className="text-green-500 font-semibold"
-                >
-                  Voltar para login
-                </button>
-              </p>
-            </form>
-          </>
-        )}
+function FormRecuperar({ aoVoltar }) {
+  const [email, setEmail] = useState("");
+  const [estado, setEstado] = useState({ tipo: null, texto: "" });
+  const [enviando, setEnviando] = useState(false);
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    setEnviando(true);
+    try {
+      const fonte = await carregarFonte();
+      await fonte.recuperarSenha(email.trim());
+      // Mesma resposta exista ou não a conta, para não revelar quem está cadastrado.
+      setEstado({ tipo: "ok", texto: `Se houver uma conta com ${email.trim()}, enviamos um link para criar uma nova senha.` });
+    } catch (falha) {
+      setEstado({ tipo: "erro", texto: mensagemDeErro(falha) });
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <form onSubmit={enviar} className="space-y-4">
+      <div>
+        <h2 className="text-xl font-semibold">Recuperar senha</h2>
+        <p className="mt-1 text-sm text-tinta-suave">Enviaremos um link para o seu e-mail.</p>
+      </div>
+      <Campo id="email-recuperar" rotulo="E-mail">
+        <input id="email-recuperar" type="email" className="campo" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+      </Campo>
+      <Mensagem tipo={estado.tipo}>{estado.texto}</Mensagem>
+      <button type="submit" className="botao-primario w-full py-3" disabled={enviando}>
+        {enviando ? "Enviando…" : "Enviar link"}
+      </button>
+      <button type="button" onClick={aoVoltar} className="w-full text-sm font-medium text-folha-700 hover:underline">
+        Voltar para o login
+      </button>
+    </form>
+  );
+}
+
+function Demonstracao() {
+  const { entrarDemo } = useSessao();
+  const [abrindo, setAbrindo] = useState(null);
+
+  const abrir = async (papel) => {
+    setAbrindo(papel);
+    await entrarDemo(papel);
+  };
+
+  const opcoes = [
+    { papel: "morador", icone: "casa", titulo: "Ver como morador", texto: "O consumo de um apartamento" },
+    { papel: "sindico", icone: "escudo", titulo: "Ver como síndico", texto: "O prédio inteiro e os moradores" },
+  ];
+
+  return (
+    <section aria-labelledby="titulo-demo">
+      <h2 id="titulo-demo" className="text-sm font-semibold">
+        Conhecer sem cadastro
+      </h2>
+      <p className="mt-0.5 text-sm text-tinta-suave">Um condomínio fictício com 30 dias de leituras simuladas.</p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        {opcoes.map((o) => (
+          <button
+            key={o.papel}
+            type="button"
+            onClick={() => abrir(o.papel)}
+            disabled={Boolean(abrindo)}
+            className="group flex items-start gap-3 rounded-xl border border-lilas-300 bg-lilas-100/60 p-3 text-left transition-colors hover:border-lilas-600 hover:bg-lilas-100 disabled:opacity-60"
+          >
+            <span className="rounded-lg bg-white p-1.5 text-lilas-600">
+              <Icone nome={o.icone} className="h-4 w-4" />
+            </span>
+            <span>
+              <span className="block text-sm font-semibold">{abrindo === o.papel ? "Abrindo…" : o.titulo}</span>
+              <span className="block text-xs text-tinta-suave">{o.texto}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// Apartamentos vazios na fachada ilustrativa, iguais aos da demonstração.
+const VAZIOS = new Set(["Ap107", "Ap113", "Ap116", "Ap119"]);
+
+/** Fachada "ao vivo": consumo das últimas 24 horas de cada apartamento simulado. */
+function useFachadaAoVivo() {
+  return useMemo(() => {
+    const fim = new Date();
+    const inicio = new Date(fim.getTime() - 24 * 3_600_000);
+    const imoveis = Array.from({ length: 20 }, (_, i) => {
+      const id = `Ap${101 + i}`;
+      const ocupado = !VAZIOS.has(id);
+      return { id, ocupado, kWh: energiaKWh(gerarLeituras(id, { inicio, fim, ocupado }), inicio, fim) };
+    });
+    const ocupados = imoveis.filter((i) => i.ocupado);
+    const media = ocupados.reduce((s, i) => s + i.kWh, 0) / ocupados.length;
+    return imoveis.map((i) => ({ id: i.id, kWh30: i.kWh, variacao: i.ocupado ? variacaoPercentual(i.kWh, media) : null }));
+  }, []);
+}
+
+function PainelMarca() {
+  const imoveis = useFachadaAoVivo();
+  return (
+    <div className="relative flex flex-col overflow-hidden bg-marca px-6 pb-8 pt-6 sm:px-10 lg:min-h-screen lg:px-14 lg:py-12">
+      <div className="max-w-xl">
+        <span className="mb-8 inline-flex rounded-full bg-white/90 py-1.5 pl-2 pr-3.5 shadow-sm lg:mb-14">
+          <Logo />
+        </span>
+        <h1 className="font-display text-[2rem] font-bold leading-[1.05] tracking-tight text-tinta sm:text-5xl lg:text-[3.4rem]">
+          A conta de luz do prédio, apartamento por apartamento.
+        </h1>
+        <p className="mt-4 max-w-md text-base text-tinta/80 sm:text-lg">
+          O EcoTrack lê o sensor de cada apartamento e mostra quanto cada casa consome agora, no dia e no mês, e como ela se
+          compara com a vizinhança.
+        </p>
       </div>
 
-      {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+      <div className="mt-auto hidden pt-8 lg:block">
+        <div className="max-w-[17rem] xl:max-w-[19rem]">
+          <Fachada imoveis={imoveis} compacta acender rotulo="Ilustração: fachada de um prédio com 20 apartamentos coloridos pelo consumo" />
+        </div>
+        <p className="mt-4 max-w-[19rem] text-sm text-tinta/75">
+          Cada janela é um apartamento, colorido pelo consumo das últimas 24 horas em relação à média do prédio.
+        </p>
+      </div>
     </div>
   );
 }
 
-export default Login;
+export default function Login() {
+  const { status } = useSessao();
+  const local = useLocation();
+  const [modo, setModo] = useState("entrar");
+
+  if (status === "autenticado") {
+    const destino = local.state?.de && local.state.de !== "/" ? local.state.de : "/dashboard";
+    return <Navigate to={destino} replace />;
+  }
+
+  return (
+    <div className="grid min-h-screen bg-white lg:grid-cols-[1.1fr_1fr]">
+      <PainelMarca />
+
+      <main className="flex items-start justify-center px-6 py-8 sm:px-10 lg:items-center lg:py-12">
+        <div className="w-full max-w-sm">
+          {firebaseConfigurado ? (
+            <>
+              {modo === "recuperar" ? (
+                <FormRecuperar aoVoltar={() => setModo("entrar")} />
+              ) : (
+                <>
+                  <div role="group" aria-label="Acesso" className="mb-6 grid grid-cols-2 rounded-xl bg-nevoa p-1">
+                    {[
+                      ["entrar", "Entrar"],
+                      ["cadastrar", "Criar conta"],
+                    ].map(([id, rotulo]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={modo === id}
+                        onClick={() => setModo(id)}
+                        className={`rounded-lg py-2 text-sm font-semibold transition-colors ${
+                          modo === id ? "bg-white text-tinta shadow-sm" : "text-tinta-suave hover:text-tinta"
+                        }`}
+                      >
+                        {rotulo}
+                      </button>
+                    ))}
+                  </div>
+                  {modo === "entrar" ? <FormEntrar aoRecuperar={() => setModo("recuperar")} /> : <FormCadastro />}
+                </>
+              )}
+              <div className="my-7 flex items-center gap-3 text-xs text-tinta-fraca" aria-hidden="true">
+                <span className="h-px flex-1 bg-linha" />
+                ou
+                <span className="h-px flex-1 bg-linha" />
+              </div>
+            </>
+          ) : (
+            <p className="mb-6 rounded-xl bg-nevoa px-4 py-3 text-sm text-tinta-suave">
+              O login está desativado porque este ambiente não tem o Firebase configurado. A demonstração funciona normalmente.
+            </p>
+          )}
+
+          <Demonstracao />
+        </div>
+      </main>
+    </div>
+  );
+}

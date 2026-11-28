@@ -1,3 +1,84 @@
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/figtree";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html {
+    @apply bg-nevoa text-tinta antialiased;
+    font-family: theme("fontFamily.sans");
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3 {
+    font-family: theme("fontFamily.display");
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ceu-600 ring-offset-2 ring-offset-white;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Superfície plana: borda fina, sem sombra. A hierarquia vem do espaço e da tipografia. */
+  .painel {
+    @apply rounded-2xl border border-linha bg-white;
+  }
+
+  .campo {
+    @apply w-full rounded-xl border border-linha bg-white px-4 py-3 text-tinta placeholder:text-tinta-fraca
+      transition-colors hover:border-tinta-fraca focus:border-ceu-600 focus:outline-none focus:ring-2 focus:ring-ceu-100;
+  }
+
+  .rotulo {
+    @apply mb-1.5 block text-sm font-medium text-tinta-suave;
+  }
+
+  .botao {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors
+      disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .botao-primario {
+    @apply botao bg-folha-700 text-white hover:bg-folha-800;
+  }
+
+  .botao-secundario {
+    @apply botao border border-linha bg-white text-tinta hover:border-tinta-fraca hover:bg-nevoa;
+  }
+
+  .botao-perigo {
+    @apply botao bg-alerta-600 text-white hover:bg-alerta-700;
+  }
+
+  .janela-acende {
+    animation: janela-acende 600ms ease-out both;
+  }
+
+  .numero {
+    font-family: theme("fontFamily.display");
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+}
+
+@keyframes janela-acende {
+  from {
+    opacity: 0.15;
+    filter: saturate(0) brightness(0.4);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}

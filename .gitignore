@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+*.local
+# credenciais do Admin SDK usadas pelo script de seed
+service-account*.json
+.playwright-mcp
